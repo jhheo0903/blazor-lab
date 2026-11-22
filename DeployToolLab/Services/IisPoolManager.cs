@@ -27,9 +27,12 @@ public class IisPoolManager(ILogger<IisPoolManager> _logger)
                 CreateNoWindow = true
             };
             using var proc = Process.Start(psi)!;
-            var stdout = await proc.StandardOutput.ReadToEndAsync();
-            var stderr = await proc.StandardError.ReadToEndAsync();
+            // appcmd 오류 메시지는 OEM 코드 페이지(CP949)로 나오므로 자동 판별 디코딩
+            var stdoutTask = ProcessOutputDecoder.ReadToEndAsync(proc.StandardOutput.BaseStream);
+            var stderrTask = ProcessOutputDecoder.ReadToEndAsync(proc.StandardError.BaseStream);
             await proc.WaitForExitAsync();
+            var stdout = await stdoutTask;
+            var stderr = await stderrTask;
             var ok = proc.ExitCode == 0;
             _logger.LogInformation("IIS 풀 {Action} {Name}: 코드={Code}", action, name, proc.ExitCode);
             var detail = stderr.Trim() is { Length: > 0 } e ? e : stdout.Trim();

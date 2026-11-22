@@ -32,9 +32,9 @@ public class DeployExecutor(
         DeploySession session,
         CancellationToken cancellationToken = default)
     {
+        // 로그는 비우지 않는다 — 배포 직전 서비스/풀 중지 로그가 같은 로그 창에 이어서 보이도록 호출 측에서 비운다
         session.IsDeploying = true;
         session.DeploySucceededCount = 0;
-        session.DeployLog.Clear();
         session.NotifyStateChanged();
 
         var sessionId = Guid.NewGuid().ToString("N")[..8];
@@ -339,6 +339,16 @@ public class DeployExecutor(
     private static bool IsStrictlyUnder(string path, string root) =>
         path.Length > root.Length &&
         path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 배포 로그 창에 메시지를 기록합니다. 배포 전후 작업(서비스/풀 중지 등)의 로그를 같은 창에 남길 때 사용합니다.
+    /// </summary>
+    public async Task WriteLogAsync(DeploySession session, string message,
+        bool isError = false, bool isWarning = false)
+    {
+        await LogAsync(session, message, isError, isWarning);
+        session.NotifyStateChanged();
+    }
 
     private async Task LogAsync(DeploySession session, string message,
         bool isError = false, bool isWarning = false)

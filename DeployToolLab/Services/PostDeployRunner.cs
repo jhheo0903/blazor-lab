@@ -11,7 +11,7 @@ public class PostDeployRunner(ILogger<PostDeployRunner> _logger)
 {
     static PostDeployRunner()
     {
-        // euc-kr(949) 등 코드 페이지 인코딩 사용을 위해 등록
+        // euc-kr(949) 등 코드 페이지 인코딩 사용을 위해 등록 (ResolveEncoding에서 이름으로 조회)
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
     }
 
@@ -132,26 +132,22 @@ public class PostDeployRunner(ILogger<PostDeployRunner> _logger)
                 CreateNoWindow = true
             };
 
-            if (ResolveEncoding(step.OutputEncoding) is { } encoding)
-            {
-                psi.StandardOutputEncoding = encoding;
-                psi.StandardErrorEncoding = encoding;
-            }
+            // 출력 인코딩 미지정 시 줄마다 UTF-8 → OEM 코드 페이지(CP949) 순으로 자동 판별 (한글 깨짐 방지)
+            var encoding = ResolveEncoding(step.OutputEncoding);
 
             using var proc = Process.Start(psi)
                 ?? throw new InvalidOperationException("프로세스를 시작하지 못했습니다.");
 
-            proc.OutputDataReceived += (_, e) =>
-            {
-                if (e.Data is { } line) progress?.Report(line);
-            };
-            proc.ErrorDataReceived += (_, e) =>
-            {
-                if (e.Data is { } line) progress?.Report($"[ERR] {line}");
-            };
-            proc.BeginOutputReadLine();
-            proc.BeginErrorReadLine();
+            // StreamReader를 거치지 않고 원시 바이트를 직접 디코딩한다
+            var stdoutTask = ProcessOutputDecoder.ReadLinesAsync(
+                proc.StandardOutput.BaseStream, encoding,
+                line => progress?.Report(line), cancellationToken);
+            var stderrTask = ProcessOutputDecoder.ReadLinesAsync(
+                proc.StandardError.BaseStream, encoding,
+                line => progress?.Report($"[ERR] {line}"), cancellationToken);
+
             await proc.WaitForExitAsync(cancellationToken);
+            await Task.WhenAll(stdoutTask, stderrTask);
 
             var ok = proc.ExitCode == 0;
             progress?.Report(ok ? $"종료 코드: {proc.ExitCode}" : $"[ERR] 종료 코드: {proc.ExitCode}");

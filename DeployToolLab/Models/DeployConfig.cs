@@ -22,7 +22,7 @@ public class PostDeployStep
     public string Arguments { get; set; } = string.Empty;
     public string WorkingDirectory { get; set; } = string.Empty;
 
-    // 출력 인코딩 (예: "utf-8", "euc-kr", "949"). 비우면 시스템 콘솔 기본값
+    // 출력 인코딩 (예: "utf-8", "euc-kr", "949"). 비우면 줄마다 UTF-8 → OEM 코드 페이지(CP949) 자동 판별
     public string OutputEncoding { get; set; } = string.Empty;
 
     // 지정하면 패턴에 맞는 파일마다 명령을 한 번씩 실행

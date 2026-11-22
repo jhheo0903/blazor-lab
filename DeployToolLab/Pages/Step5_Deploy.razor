@@ -114,18 +114,6 @@
                             </label>
                         }
                     }
-
-                    @if (_stopResults.Count > 0)
-                    {
-                        <div style="margin-top:10px;padding:10px 12px;background:var(--c-elevated);border-radius:var(--r);border:1px solid var(--c-border);">
-                            @foreach (var r in _stopResults)
-                            {
-                                <div style="font-size:12px;font-family:var(--mono);color:@(r.Ok ? "var(--c-green)" : "var(--c-red)");margin-bottom:2px;">
-                                    <i class="bi @(r.Ok ? "bi-check-circle" : "bi-x-circle") me-1"></i>@r.Msg
-                                </div>
-                            }
-                        </div>
-                    }
                 </div>
             }
 
@@ -245,7 +233,6 @@
     private bool _isStopping;
     private List<PreflightCheckResult> _preflightResults = [];
     private DeployConfig _config = new();
-    private List<(bool Ok, string Msg)> _stopResults = [];
 
     private bool CanDeploy =>
         _preflightResults.All(r => r.IsPassed || r.IsWarning);
@@ -287,23 +274,25 @@
     private async Task StartDeployAsync()
     {
         _isStopping = true;
-        _stopResults.Clear();
+        Session.DeployLog.Clear();
         Session.StoppedServices.Clear();
         Session.StoppedAppPools.Clear();
+
+        // 서비스 / 풀 중지 결과는 오른쪽 배포 로그 창에 배포 로그와 이어서 기록
+        if (Session.SelectedServices.Count > 0 || Session.SelectedAppPools.Count > 0)
+            await DeployExecutor.WriteLogAsync(Session, "서비스 / IIS 풀 중지 시작");
 
         foreach (var svc in Session.SelectedServices)
         {
             var (ok, msg) = await ServiceManager.StopAsync(svc);
-            _stopResults.Add((ok, msg));
             if (ok) Session.StoppedServices.Add(svc);
-            await InvokeAsync(StateHasChanged);
+            await DeployExecutor.WriteLogAsync(Session, $"[서비스 중지] {msg}", isError: !ok);
         }
         foreach (var pool in Session.SelectedAppPools)
         {
             var (ok, msg) = await PoolManager.StopAsync(pool);
-            _stopResults.Add((ok, msg));
             if (ok) Session.StoppedAppPools.Add(pool);
-            await InvokeAsync(StateHasChanged);
+            await DeployExecutor.WriteLogAsync(Session, $"[풀 중지] {msg}", isError: !ok);
         }
         _isStopping = false;
 
