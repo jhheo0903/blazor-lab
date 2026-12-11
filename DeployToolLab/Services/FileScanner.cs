@@ -11,6 +11,11 @@ public class FileScanner(ILogger<FileScanner> _logger)
         ".dll", ".exe", ".pdb", ".so", ".dylib", ".bin", ".zip", ".7z", ".rar"
     ];
 
+    // 컴파일 산출물 — 사람이 수정하지 않는 파일. 빌드마다 크기·날짜·내용이 달라지므로
+    // 양쪽에 모두 있으면 속성이 달라도 동일로 보고, 추가/삭제만 표시한다.
+    private static readonly HashSet<string> CompiledExtensions =
+        new([".dll", ".exe", ".pdb", ".so", ".dylib"], StringComparer.OrdinalIgnoreCase);
+
     // 동시 파일 비교 수 상한 — 네트워크/SAN 드라이브와 스레드 풀 포화를 막는다
     private static readonly int MaxParallelism = Math.Min(Environment.ProcessorCount * 2, 16);
 
@@ -357,6 +362,9 @@ public class FileScanner(ILogger<FileScanner> _logger)
     private static async Task<bool> AreFilesIdenticalAsync(
         FileInfo info1, FileInfo info2, CancellationToken cancellationToken)
     {
+        // 컴파일 산출물(dll/exe/pdb 등)은 양쪽에 있으면 비교하지 않고 동일로 간주
+        if (CompiledExtensions.Contains(info1.Extension)) return true;
+
         if (info1.Length != info2.Length) return false;
 
         // Binary files: size+date is sufficient (dll/exe timestamps are reliable)
