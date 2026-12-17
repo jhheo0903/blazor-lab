@@ -11,8 +11,8 @@ public class FileScanner(ILogger<FileScanner> _logger)
         ".dll", ".exe", ".pdb", ".so", ".dylib", ".bin", ".zip", ".7z", ".rar"
     ];
 
-    // 컴파일 산출물 — 사람이 수정하지 않는 파일. 빌드마다 크기·날짜·내용이 달라지므로
-    // 양쪽에 모두 있으면 속성이 달라도 동일로 보고, 추가/삭제만 표시한다.
+    // 컴파일 산출물 — 사람이 검토할 수 없는 파일. 빌드마다 크기·날짜·내용이 달라지므로
+    // 양쪽에 모두 있으면 비교 없이 트리에서 숨기고 항상 덮어쓴다. 추가/삭제는 트리에 표시한다.
     private static readonly HashSet<string> CompiledExtensions =
         new([".dll", ".exe", ".pdb", ".so", ".dylib"], StringComparer.OrdinalIgnoreCase);
 
@@ -140,7 +140,8 @@ public class FileScanner(ILogger<FileScanner> _logger)
             {
                 case FileChangeStatus.Added: Interlocked.Increment(ref addedCount); break;
                 case FileChangeStatus.Deleted: Interlocked.Increment(ref deletedCount); break;
-                case FileChangeStatus.Modified: Interlocked.Increment(ref modifiedCount); break;
+                // 트리에서 숨기는 컴파일 파일은 화면의 변경 개수와 맞추기 위해 집계하지 않는다
+                case FileChangeStatus.Modified when !item.IsHiddenInTree: Interlocked.Increment(ref modifiedCount); break;
             }
 
             var scanned = Interlocked.Increment(ref filesScanned);
@@ -321,6 +322,24 @@ public class FileScanner(ILogger<FileScanner> _logger)
             };
         }
 
+        // 컴파일 산출물은 비교하지 않고 항상 덮어쓴다 — 트리에서 숨기고 배포 대상(Apply)으로 둔다.
+        // 검토 화면에 나오지 않으므로 버전 정보(PE 헤더 읽기)도 생략한다.
+        if (CompiledExtensions.Contains(deployInfo.Extension))
+        {
+            return new FileChangeItem
+            {
+                RelativePath = relPath,
+                ProductionFullPath = prodInfo.FullName,
+                DeployFullPath = deployInfo.FullName,
+                Status = FileChangeStatus.Modified,
+                ProductionSize = prodInfo.Length,
+                DeploySize = deployInfo.Length,
+                ProductionLastModified = prodInfo.LastWriteTime,
+                DeployLastModified = deployInfo.LastWriteTime,
+                IsHiddenInTree = true
+            };
+        }
+
         var isIdentical = await AreFilesIdenticalAsync(prodInfo, deployInfo, cancellationToken);
         if (isIdentical)
         {
@@ -362,9 +381,6 @@ public class FileScanner(ILogger<FileScanner> _logger)
     private static async Task<bool> AreFilesIdenticalAsync(
         FileInfo info1, FileInfo info2, CancellationToken cancellationToken)
     {
-        // 컴파일 산출물(dll/exe/pdb 등)은 양쪽에 있으면 비교하지 않고 동일로 간주
-        if (CompiledExtensions.Contains(info1.Extension)) return true;
-
         if (info1.Length != info2.Length) return false;
 
         // Binary files: size+date is sufficient (dll/exe timestamps are reliable)

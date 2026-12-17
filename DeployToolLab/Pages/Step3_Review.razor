@@ -39,6 +39,14 @@
             <span class="stat-count">@_applyCount</span>
             <span>적용</span>
         </div>
+        @if (_hiddenApplyCount > 0)
+        {
+            <div class="stat-chip" title="운영/배포 양쪽에 있는 dll·exe·pdb 등 컴파일 파일은 트리에 표시하지 않고 비교 없이 항상 덮어씁니다">
+                <i class="bi bi-eye-slash" style="font-size:11px;"></i>
+                <span class="stat-count">@_hiddenApplyCount</span>
+                <span>컴파일 파일 자동 적용</span>
+            </div>
+        }
         @if (_ruleSkipCount > 0)
         {
             <div class="stat-chip" title="@($"스킵 규칙에 의해 스킵된 파일 (설정: {ConfigService.ConfigFilePath} 의 skipPatterns)")">
@@ -166,6 +174,7 @@
     private int _deletedCount;
     private int _modifiedCount;
     private int _applyCount;
+    private int _hiddenApplyCount;
     private int _ruleSkipCount;
     private bool _isAllApplied;
 
@@ -188,22 +197,25 @@
 
     private void RebuildTree()
     {
-        _treeNodes = FileTreeNodeModel.BuildTree(Session.Changes);
+        // 숨김 컴파일 파일(양쪽에 있는 dll/exe 등)은 트리에 넣지 않는다 — 검토 없이 배포된다
+        _treeNodes = FileTreeNodeModel.BuildTree(Session.VisibleItems);
         _itemsByPath = Session.Changes.ToDictionary(
             c => c.RelativePath, StringComparer.OrdinalIgnoreCase);
     }
 
     private void RefreshCounts()
     {
-        _addedCount   = Session.Changes.Count(c => c.Status == FileChangeStatus.Added);
-        _deletedCount = Session.Changes.Count(c => c.Status == FileChangeStatus.Deleted);
-        _modifiedCount = Session.Changes.Count(c => c.Status == FileChangeStatus.Modified);
+        var visible = Session.VisibleItems.ToList();
+        _addedCount   = visible.Count(c => c.Status == FileChangeStatus.Added);
+        _deletedCount = visible.Count(c => c.Status == FileChangeStatus.Deleted);
+        _modifiedCount = visible.Count(c => c.Status == FileChangeStatus.Modified);
         RefreshDecisionCounts();
     }
 
     private void RefreshDecisionCounts()
     {
-        _applyCount    = Session.Changes.Count(c => c.Decision == DeployDecisionValue.Apply);
+        _applyCount    = Session.VisibleItems.Count(c => c.Decision == DeployDecisionValue.Apply);
+        _hiddenApplyCount = Session.HiddenApplyItems.Count();
         _ruleSkipCount = Session.Changes.Count(c => c.SkipRule is not null && c.Decision == DeployDecisionValue.Skip);
 
         // 규칙 대상을 제외한 변경 파일이 모두 적용 상태면 토글 버튼은 "전체 스킵"으로 표시
@@ -235,7 +247,8 @@
     {
         if (item.LinkedPdbPath is not null &&
             _itemsByPath.TryGetValue(item.LinkedPdbPath, out var pdb) &&
-            pdb.Status != FileChangeStatus.Identical)
+            pdb.Status != FileChangeStatus.Identical &&
+            !pdb.IsHiddenInTree)   // 숨김 PDB는 항상 배포 대상으로 유지
             pdb.Decision = item.Decision;
     }
 
@@ -295,7 +308,9 @@
             // 이전 결정 복원
             foreach (var item in newChanges)
             {
-                if (previousDecisions.TryGetValue(item.RelativePath, out var decision))
+                // 숨김 컴파일 파일은 사용자가 결정할 수 없으므로 복원하지 않는다 (규칙 판정 그대로)
+                if (!item.IsHiddenInTree &&
+                    previousDecisions.TryGetValue(item.RelativePath, out var decision))
                     item.Decision = decision;
             }
 

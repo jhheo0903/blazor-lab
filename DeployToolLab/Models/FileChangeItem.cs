@@ -43,6 +43,9 @@ public class FileChangeItem
 
     public string? LinkedPdbPath { get; set; }
 
+    // 양쪽에 있는 컴파일 산출물(dll/exe/pdb 등) — 같든 다르든 트리에 표시하지 않고 항상 덮어쓴다(Apply)
+    public bool IsHiddenInTree { get; init; }
+
     // 스킵 규칙(DeployConfig.SkipPatterns)에 매칭된 경우 해당 패턴
     public string? SkipRule { get; set; }
 

@@ -57,8 +57,17 @@ public class DeploySession
     public List<string> StoppedServices { get; set; } = [];
     public List<string> StoppedAppPools { get; set; } = [];
 
+    // 검토 화면(트리)에 보이는 변경 항목 — 숨김 컴파일 파일은 제외 (일괄 적용/스킵 대상에서도 빠진다)
     public IEnumerable<FileChangeItem> ChangedItems =>
-        Changes.Where(c => c.Status != FileChangeStatus.Identical);
+        Changes.Where(c => c.Status != FileChangeStatus.Identical && !c.IsHiddenInTree);
+
+    // 트리에 보이는 항목 전체
+    public IEnumerable<FileChangeItem> VisibleItems =>
+        Changes.Where(c => !c.IsHiddenInTree);
+
+    // 트리에서 숨겨졌지만 배포되는 컴파일 파일
+    public IEnumerable<FileChangeItem> HiddenApplyItems =>
+        Changes.Where(c => c.IsHiddenInTree && c.Decision == DeployDecisionValue.Apply);
 
     public IEnumerable<FileChangeItem> ApplyItems =>
         Changes.Where(c => c.Decision == DeployDecisionValue.Apply);
